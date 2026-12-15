@@ -1,7 +1,7 @@
 import { fetch } from "expo/fetch";
 import { getToken } from "./supabase";
 
-const API_URL = process.env.EXPO_PUBLIC_API_URL ?? "https://lex-production-e04dcc29.up.railway.app";
+const API_URL = process.env.EXPO_PUBLIC_API_URL ?? "https://lex-production-2780ef15.up.railway.app";
 
 export type ChatMessage = { role: "user" | "assistant"; content: string };
 
