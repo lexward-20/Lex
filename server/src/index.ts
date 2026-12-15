@@ -94,6 +94,19 @@ app.delete("/api/memories/:id", async (c) => {
   return deleted ? c.json({ ok: true }) : c.json({ error: "not found" }, 404);
 });
 
+// Imports a pasted profile into memory. Runs in the background because it takes a minute or two.
+app.post("/api/import-profile", async (c) => {
+  const body = await c.req.json<{ text?: unknown }>().catch(() => ({ text: undefined }));
+  const text = typeof body.text === "string" ? body.text.trim() : "";
+  if (text.length < 20) return c.json({ error: "paste your profile text" }, 400);
+  if (text.length > 100_000) return c.json({ error: "profile is too long" }, 400);
+  const userId = c.get("userId");
+  extractMemories(userId, text, "profile_import")
+    .then((ops) => console.log(`profile import for ${userId}: ${ops.length} operations`))
+    .catch((err) => console.error("profile import failed", err));
+  return c.json({ ok: true, status: "importing" }, 202);
+});
+
 app.get("/api/export", async (c) => {
   const userId = c.get("userId");
   const [messages, memories] = await Promise.all([recentMessages(userId, 100000), listMemories(userId, true)]);

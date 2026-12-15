@@ -68,7 +68,20 @@ npx expo start
 
 Scan the QR code with Expo Go. Your phone and computer must be on the same Wi-Fi, and `EXPO_PUBLIC_API_URL` must use your computer's LAN IP (for example `http://192.168.1.10:8787`), not `localhost`.
 
+### Deploying the server to Railway
+
+1. At [railway.com](https://railway.com), create a project from the `lex` GitHub repo.
+2. In the service's Settings, set **Root Directory** to `server`. Railway runs `npm install` and `npm start`.
+3. Under Variables, add `ANTHROPIC_API_KEY`, `SUPABASE_URL` and `SUPABASE_SERVICE_ROLE_KEY`.
+4. Under Networking, generate a public domain. Use it as `EXPO_PUBLIC_API_URL` in the app.
+
+Run a single instance so the check-in worker runs once.
+
 ### 4. Load your profile into memory
+
+Easiest: in the app, open Memories, tap **Import**, paste your profile, and tap Import. Refresh after about two minutes.
+
+From a computer instead:
 
 1. Put your profile in `server/private/profile.md`. That folder is git-ignored, so it never reaches GitHub.
 2. Open the app once, go to Memories, and copy your user ID from the bottom of the screen.

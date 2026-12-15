@@ -19,6 +19,7 @@ import {
   deleteMemory,
   exportData,
   getUserId,
+  importProfile,
   listCheckIns,
   listMemories,
   updateMemory,
@@ -57,6 +58,8 @@ export default function MemoriesScreen() {
   const [draft, setDraft] = useState("");
   const [userId, setUserId] = useState<string | null>(null);
   const [checkIns, setCheckIns] = useState<CheckIn[]>([]);
+  const [importing, setImporting] = useState(false);
+  const [profileText, setProfileText] = useState("");
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -127,6 +130,17 @@ export default function MemoriesScreen() {
     }
   }
 
+  async function onImport() {
+    try {
+      await importProfile(profileText);
+      setImporting(false);
+      setProfileText("");
+      Alert.alert("Importing", "Lex is reading your profile. Pull down to refresh in about two minutes.");
+    } catch (e) {
+      Alert.alert("Import failed", (e as Error).message);
+    }
+  }
+
   async function onExport() {
     try {
       await Share.share({ message: await exportData(), title: "Lex data export" });
@@ -142,10 +156,35 @@ export default function MemoriesScreen() {
           <Switch value={showHistory} onValueChange={setShowHistory} />
           <Text style={styles.toolbarText}>Show history</Text>
         </View>
-        <Pressable onPress={onExport}>
-          <Text style={styles.link}>Export</Text>
-        </Pressable>
+        <View style={styles.row}>
+          <Pressable onPress={() => setImporting((v) => !v)}>
+            <Text style={styles.link}>Import</Text>
+          </Pressable>
+          <Pressable onPress={onExport} style={{ marginLeft: 16 }}>
+            <Text style={styles.link}>Export</Text>
+          </Pressable>
+        </View>
       </View>
+      {importing && (
+        <View style={[styles.card, { marginHorizontal: 16 }]}>
+          <Text style={styles.meta}>Paste your profile. Lex turns it into individual memories.</Text>
+          <TextInput
+            style={[styles.input, { minHeight: 140, marginTop: 8 }]}
+            value={profileText}
+            onChangeText={setProfileText}
+            multiline
+            placeholder="Paste profile text"
+          />
+          <View style={styles.actions}>
+            <Pressable onPress={() => setImporting(false)}>
+              <Text style={styles.muted}>Cancel</Text>
+            </Pressable>
+            <Pressable onPress={onImport} disabled={profileText.trim().length < 20}>
+              <Text style={styles.link}>Import</Text>
+            </Pressable>
+          </View>
+        </View>
+      )}
       {error && <Text style={styles.error}>{error}</Text>}
       {loading && !memories.length ? (
         <ActivityIndicator style={{ flex: 1 }} />
@@ -177,7 +216,7 @@ export default function MemoriesScreen() {
           }
           ListEmptyComponent={
             <Text style={styles.empty}>
-              Nothing yet. Lex learns as you chat, or you can import a profile from the server.
+              Nothing yet. Lex learns as you chat, or tap Import to paste your profile.
             </Text>
           }
           ListFooterComponent={

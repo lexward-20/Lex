@@ -102,3 +102,7 @@ export async function listCheckIns(): Promise<CheckIn[]> {
 export async function cancelCheckIn(id: string): Promise<void> {
   await authed(`/api/check-ins/${id}`, { method: "DELETE" });
 }
+
+export async function importProfile(text: string): Promise<void> {
+  await authed("/api/import-profile", { method: "POST", body: { text } });
+}
