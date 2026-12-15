@@ -12,11 +12,13 @@ import {
   View,
 } from "react-native";
 import { SafeAreaProvider, SafeAreaView } from "react-native-safe-area-context";
+import { colors } from "./src/theme";
 import { ChatMessage, loadHistory, sendMessage } from "./src/api";
+import MemoriesScreen from "./src/MemoriesScreen";
 
 const GREETING: ChatMessage = {
   role: "assistant",
-  content: "Hey, I'm Lex. I'd love to get to know you. What's been on your mind today?",
+  content: "Lex here. What's the top priority today?",
 };
 
 function Chat() {
@@ -57,8 +59,7 @@ function Chat() {
   }
 
   return (
-    <SafeAreaView style={styles.screen} edges={["top", "bottom"]}>
-      <Text style={styles.title}>Lex</Text>
+    <View style={{ flex: 1 }}>
       {loading ? (
         <ActivityIndicator style={{ flex: 1 }} />
       ) : (
@@ -92,6 +93,25 @@ function Chat() {
           </Pressable>
         </View>
       </KeyboardAvoidingView>
+    </View>
+  );
+}
+
+function Shell() {
+  const [tab, setTab] = useState<"chat" | "memories">("chat");
+  return (
+    <SafeAreaView style={styles.screen} edges={["top", "bottom"]}>
+      <View style={styles.header}>
+        <Text style={styles.title}>Lex</Text>
+        <View style={styles.tabs}>
+          {(["chat", "memories"] as const).map((t) => (
+            <Pressable key={t} onPress={() => setTab(t)} style={[styles.tab, tab === t && styles.tabOn]}>
+              <Text style={[styles.tabText, tab === t && styles.tabTextOn]}>{t === "chat" ? "Chat" : "Memories"}</Text>
+            </Pressable>
+          ))}
+        </View>
+      </View>
+      {tab === "chat" ? <Chat /> : <MemoriesScreen />}
       <StatusBar style="dark" />
     </SafeAreaView>
   );
@@ -100,21 +120,27 @@ function Chat() {
 export default function App() {
   return (
     <SafeAreaProvider>
-      <Chat />
+      <Shell />
     </SafeAreaProvider>
   );
 }
 
 const styles = StyleSheet.create({
-  screen: { flex: 1, backgroundColor: "#FBF8F4" },
-  title: { fontSize: 20, fontWeight: "700", textAlign: "center", paddingVertical: 12, color: "#2B2420" },
+  screen: { flex: 1, backgroundColor: colors.background },
+  header: { paddingTop: 8, paddingBottom: 8, alignItems: "center", gap: 8 },
+  title: { fontSize: 20, fontWeight: "700", color: colors.ink },
+  tabs: { flexDirection: "row", backgroundColor: colors.border, borderRadius: 10, padding: 2 },
+  tab: { paddingVertical: 6, paddingHorizontal: 18, borderRadius: 8 },
+  tabOn: { backgroundColor: colors.card },
+  tabText: { color: colors.muted, fontWeight: "600" },
+  tabTextOn: { color: colors.ink },
   list: { padding: 16, gap: 8 },
   bubble: { maxWidth: "82%", paddingVertical: 10, paddingHorizontal: 14, borderRadius: 18 },
-  user: { alignSelf: "flex-end", backgroundColor: "#E2683C" },
-  lex: { alignSelf: "flex-start", backgroundColor: "#FFFFFF", borderWidth: 1, borderColor: "#EDE4DA" },
+  user: { alignSelf: "flex-end", backgroundColor: colors.accent },
+  lex: { alignSelf: "flex-start", backgroundColor: "#FFFFFF", borderWidth: 1, borderColor: colors.border },
   userText: { color: "#FFFFFF", fontSize: 16, lineHeight: 22 },
-  lexText: { color: "#2B2420", fontSize: 16, lineHeight: 22 },
-  error: { color: "#B3261E", textAlign: "center", paddingHorizontal: 16, paddingBottom: 4 },
+  lexText: { color: colors.ink, fontSize: 16, lineHeight: 22 },
+  error: { color: colors.danger, textAlign: "center", paddingHorizontal: 16, paddingBottom: 4 },
   composer: { flexDirection: "row", alignItems: "flex-end", padding: 12, gap: 8 },
   input: {
     flex: 1,
@@ -122,12 +148,12 @@ const styles = StyleSheet.create({
     backgroundColor: "#FFFFFF",
     borderRadius: 20,
     borderWidth: 1,
-    borderColor: "#EDE4DA",
+    borderColor: colors.border,
     paddingHorizontal: 14,
     paddingVertical: 10,
     fontSize: 16,
   },
-  send: { backgroundColor: "#E2683C", borderRadius: 20, paddingHorizontal: 16, paddingVertical: 10 },
+  send: { backgroundColor: colors.accent, borderRadius: 20, paddingHorizontal: 16, paddingVertical: 10 },
   sendOff: { opacity: 0.4 },
   sendText: { color: "#FFFFFF", fontWeight: "600", fontSize: 16 },
 });

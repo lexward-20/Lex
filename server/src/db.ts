@@ -37,7 +37,12 @@ export async function recentMessages(userId: string, limit = 30): Promise<Stored
   return (data as StoredMessage[]).reverse();
 }
 
-export async function saveMessage(userId: string, role: Role, content: string): Promise<void> {
-  const { error } = await db.from("messages").insert({ user_id: userId, role, content });
+export async function saveMessage(userId: string, role: Role, content: string): Promise<number> {
+  const { data, error } = await db
+    .from("messages")
+    .insert({ user_id: userId, role, content })
+    .select("id")
+    .single();
   if (error) throw error;
+  return data.id as number;
 }

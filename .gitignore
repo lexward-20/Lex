@@ -8,3 +8,7 @@ web-build/
 .DS_Store
 ios/
 android/
+
+# Personal data: profiles and exports never go in git
+server/private/
+*.export.json

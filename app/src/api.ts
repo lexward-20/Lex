@@ -33,3 +33,53 @@ export async function sendMessage(message: string, onChunk: (text: string) => vo
     onChunk(decoder.decode(value, { stream: true }));
   }
 }
+
+export type Memory = {
+  id: string;
+  category: string;
+  content: string;
+  source: "profile_import" | "conversation" | "user_edit";
+  confidence: "confirmed" | "inferred" | "assumed";
+  sensitivity: "low" | "medium" | "high";
+  status: "current" | "historical";
+  related_goals: string[];
+  next_actions: string[];
+  pinned: boolean;
+  recorded_at: string;
+  updated_at: string;
+};
+
+async function authed(path: string, init: { method?: string; body?: unknown } = {}) {
+  const token = await getToken();
+  const res = await fetch(`${API_URL}${path}`, {
+    method: init.method ?? "GET",
+    headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
+    body: init.body === undefined ? undefined : JSON.stringify(init.body),
+  });
+  if (!res.ok) throw new Error(`Request failed: ${res.status}`);
+  return res.json();
+}
+
+export async function getUserId(): Promise<string> {
+  return ((await authed("/api/me")) as { userId: string }).userId;
+}
+
+export async function listMemories(includeHistory: boolean): Promise<Memory[]> {
+  const body = (await authed(`/api/memories${includeHistory ? "?history=1" : ""}`)) as { memories: Memory[] };
+  return body.memories;
+}
+
+export async function updateMemory(
+  id: string,
+  patch: Partial<Pick<Memory, "content" | "pinned" | "status">>,
+): Promise<Memory> {
+  return ((await authed(`/api/memories/${id}`, { method: "PATCH", body: patch })) as { memory: Memory }).memory;
+}
+
+export async function deleteMemory(id: string): Promise<void> {
+  await authed(`/api/memories/${id}`, { method: "DELETE" });
+}
+
+export async function exportData(): Promise<string> {
+  return JSON.stringify(await authed("/api/export"), null, 2);
+}
