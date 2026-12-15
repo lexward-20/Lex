@@ -1,6 +1,6 @@
 # Lex
 
-Lex is a personal AI companion for your phone. It remembers your life, checks in on its own, and shows you exactly what it knows. It runs on Claude Opus 5.5.
+Lex is a personal AI chief of staff for your phone. It remembers your life, checks in on its own, and shows you exactly what it knows. It runs on Claude Opus 5.5.
 
 Design doc: [Lex, a personal AI companion: design and MVP plan](https://claude.ai/artifact/ENaY3fruZ4HZAM48B8CvEy)
 
@@ -10,21 +10,26 @@ Design doc: [Lex, a personal AI companion: design and MVP plan](https://claude.a
 | --- | --- | --- |
 | 1 | Chat that streams | Done |
 | 2 | Memory (extraction, profile import, Memories tab) | Done |
-| 3 | Proactive check-ins by push | Planned |
+| 3 | Proactive check-ins, daily briefing, weekly scorecard by push | Done |
 | 4 | Onboarding, weekly reflection, safety, TestFlight | Planned |
 
 ## Layout
 
 ```
 app/                   Expo (React Native) app, TypeScript
-  App.tsx              Chat screen
+  App.tsx              Chat and Memories tabs, push registration
+  src/MemoriesScreen.tsx  Memories and upcoming check-ins
   src/api.ts           Talks to the server, reads the streamed reply
   src/supabase.ts      Auth (anonymous sign-in for Phase 1)
 server/                Hono API server on Node
   src/index.ts         Routes: chat (streams), messages, memories, export
   src/lex.ts           Lex's persona and the Claude call
   src/memory.ts        Memory store: 20 categories, history kept on updates
-  src/extract.ts       Turns conversations and profiles into memories
+  src/extract.ts       Turns conversations into memories and follow-up check-ins
+  src/checkins.ts      Check-ins, push tokens, schedule settings
+  src/worker.ts        Every minute: schedules briefings, sends due check-ins
+  src/push.ts          Expo push sender
+  src/time.ts          Time-zone math for local schedules
   scripts/             import-profile
   private/             Your profile and other personal files (git-ignored)
 supabase/migrations/   Database schema
@@ -37,7 +42,7 @@ You need Node 20 or newer, a free [Supabase](https://supabase.com) project, an [
 ### 1. Database
 
 1. Create a Supabase project.
-2. Open SQL Editor and run `supabase/migrations/0001_init.sql`, then `0002_memories.sql`.
+2. Open SQL Editor and run `supabase/migrations/0001_init.sql`, then `0002_memories.sql` and `0003_check_ins.sql`.
 3. Under Authentication > Sign In / Providers, turn on **Allow anonymous sign-ins**.
 
 ### 2. Server
@@ -75,6 +80,35 @@ npm run import-profile -- <your-user-id> private/profile.md
 ```
 
 Claude splits the profile into individual memories, each with a category, confidence and sensitivity. Pull to refresh the Memories tab to see them.
+
+### 5. Turn on push notifications
+
+Check-ins arrive as push notifications, which need an EAS project and a development build of the app:
+
+```bash
+cd app
+npx eas login
+npx eas init                       # adds the EAS project ID to app.json
+npx eas build:configure
+npx eas build --profile development --platform ios
+```
+
+Install the build on your phone, then run `npx expo start --dev-client`. On first launch Lex asks for notification permission and registers the device with your time zone. The bundle ID is `com.lexward.lex`; change it in `app.json` if you like.
+
+## Proactive check-ins
+
+| Check-in | When | What it contains |
+| --- | --- | --- |
+| Follow-up | Shortly after an event you mention (an interview, a deadline, a workout) | One to three sentences asking how it went |
+| Daily briefing | 7 AM local | Top five priorities, deadlines, career follow-ups, income activity, health goal, family, risks, one high-impact action |
+| Weekly scorecard | Sunday 6 PM local | 12 categories scored 1 to 10 (or unassessed), plus the three most important improvements |
+
+- Follow-ups are planned in the same Claude call that updates memory, and cancelled when you report the outcome first.
+- Quiet hours (9 PM to 7 AM) and a cap of two follow-ups a day move a check-in later instead of dropping it. Briefings and scorecards ignore quiet hours because you choose their times.
+- Before sending, Lex rereads the recent conversation and skips a follow-up that is no longer needed.
+- Each check-in is saved in the chat, so tapping the notification opens it and you can reply.
+- Upcoming check-ins are listed on the Memories tab, where you can cancel them. Times and limits are in the `user_settings` table and `PATCH /api/settings`.
+- The worker runs inside the server every minute. Run one server instance, or set `WORKER=off` on extra ones.
 
 ## Memory model
 

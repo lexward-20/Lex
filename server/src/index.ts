@@ -8,6 +8,8 @@ import { recentMessages, saveMessage, userFromToken } from "./db.js";
 import { extractMemories } from "./extract.js";
 import { streamReply } from "./lex.js";
 import { CATEGORIES, Sensitivity, deleteMemory, editMemory, listMemories, renderMemories } from "./memory.js";
+import { getSettings, savePushToken, setCheckInStatus, updateSettings, upcomingCheckIns } from "./checkins.js";
+import { startWorker } from "./worker.js";
 
 type Env = { Variables: { userId: string } };
 const app = new Hono<Env>();
@@ -40,11 +42,15 @@ app.post("/api/chat", async (c) => {
   if (text.length > 8000) return c.json({ error: "message is too long" }, 400);
 
   await saveMessage(userId, "user", text);
-  const [history, memories] = await Promise.all([recentMessages(userId, 30), listMemories(userId)]);
+  const [history, memories, settings] = await Promise.all([
+    recentMessages(userId, 30),
+    listMemories(userId),
+    getSettings(userId),
+  ]);
 
   return streamText(c, async (stream) => {
     try {
-      const reply = await streamReply(history, renderMemories(memories), async (chunk) => {
+      const reply = await streamReply(history, renderMemories(memories), settings.timezone, async (chunk) => {
         await stream.write(chunk);
       });
       if (!reply) return;
@@ -94,6 +100,58 @@ app.get("/api/export", async (c) => {
   return c.json({ exported_at: new Date().toISOString(), memories, messages });
 });
 
+const PushRegistration = z.object({
+  token: z.string().regex(/^Expo(nent)?PushToken\[.+\]$/),
+  timezone: z.string().min(1).max(64).optional(),
+});
+
+app.post("/api/push-token", async (c) => {
+  const parsed = PushRegistration.safeParse(await c.req.json().catch(() => null));
+  if (!parsed.success) return c.json({ error: "invalid push token" }, 400);
+  const userId = c.get("userId");
+  await savePushToken(userId, parsed.data.token);
+  const tz = parsed.data.timezone;
+  if (tz && Intl.supportedValuesOf("timeZone").includes(tz)) await updateSettings(userId, { timezone: tz });
+  return c.json({ ok: true });
+});
+
+app.get("/api/check-ins", async (c) => c.json({ checkIns: await upcomingCheckIns(c.get("userId")) }));
+
+app.delete("/api/check-ins/:id", async (c) => {
+  const ok = await setCheckInStatus(c.get("userId"), c.req.param("id"), "cancelled");
+  return ok ? c.json({ ok: true }) : c.json({ error: "not found" }, 404);
+});
+
+const SettingsPatch = z
+  .object({
+    timezone: z.string().refine((tz) => Intl.supportedValuesOf("timeZone").includes(tz)),
+    briefing_enabled: z.boolean(),
+    briefing_hour: z.number().int().min(0).max(23),
+    weekly_review_enabled: z.boolean(),
+    weekly_review_dow: z.number().int().min(0).max(6),
+    weekly_review_hour: z.number().int().min(0).max(23),
+    quiet_start_hour: z.number().int().min(0).max(23),
+    quiet_end_hour: z.number().int().min(0).max(23),
+    max_follow_ups_per_day: z.number().int().min(0).max(10),
+  })
+  .partial()
+  .strict();
+
+app.get("/api/settings", async (c) => c.json({ settings: await getSettings(c.get("userId")) }));
+
+app.patch("/api/settings", async (c) => {
+  const parsed = SettingsPatch.safeParse(await c.req.json().catch(() => null));
+  if (!parsed.success) return c.json({ error: "invalid settings" }, 400);
+  const userId = c.get("userId");
+  const settings = await updateSettings(userId, parsed.data);
+  // Reschedule recurring items so a new hour or day takes effect from the next run.
+  for (const item of await upcomingCheckIns(userId)) {
+    if (item.kind !== "follow_up") await setCheckInStatus(userId, item.id, "cancelled");
+  }
+  return c.json({ settings });
+});
+
 const port = Number(process.env.PORT ?? 8787);
 serve({ fetch: app.fetch, port });
 console.log(`Lex server listening on http://localhost:${port}`);
+if (process.env.WORKER !== "off") startWorker();

@@ -83,3 +83,22 @@ export async function deleteMemory(id: string): Promise<void> {
 export async function exportData(): Promise<string> {
   return JSON.stringify(await authed("/api/export"), null, 2);
 }
+
+export type CheckIn = {
+  id: string;
+  kind: "follow_up" | "daily_briefing" | "weekly_review";
+  send_at: string;
+  topic: string;
+};
+
+export async function registerPushToken(token: string, timezone: string): Promise<void> {
+  await authed("/api/push-token", { method: "POST", body: { token, timezone } });
+}
+
+export async function listCheckIns(): Promise<CheckIn[]> {
+  return ((await authed("/api/check-ins")) as { checkIns: CheckIn[] }).checkIns;
+}
+
+export async function cancelCheckIn(id: string): Promise<void> {
+  await authed(`/api/check-ins/${id}`, { method: "DELETE" });
+}

@@ -11,6 +11,8 @@ import {
   retireMemory,
   shortId,
 } from "./memory.js";
+import { getSettings, scheduleCheckIn, setCheckInStatus, upcomingCheckIns } from "./checkins.js";
+import { formatLocal, parseLocal } from "./time.js";
 
 const client = new Anthropic();
 
@@ -24,7 +26,13 @@ const Operation = z.object({
   related_goals: z.array(z.string()),
   next_actions: z.array(z.string()),
 });
-const Extraction = z.object({ operations: z.array(Operation) });
+const CheckInOp = z.object({
+  action: z.enum(["schedule", "cancel"]),
+  check_in_id: z.string().nullable().describe("8-character id of a scheduled check-in, for cancel; null for schedule"),
+  send_at_local: z.string().describe("Local time to send, YYYY-MM-DDTHH:MM, for schedule; empty for cancel"),
+  topic: z.string().describe("What to follow up on, with the specifics, e.g. 'How the Salesforce panel interview went'"),
+});
+const Extraction = z.object({ operations: z.array(Operation), check_ins: z.array(CheckInOp) });
 export type ExtractionResult = z.infer<typeof Extraction>;
 
 const INSTRUCTIONS = `You maintain the personal knowledge base for Lex, an AI chief of staff for one person.
@@ -41,7 +49,12 @@ Rules:
 - related_goals: short names of the person's goals this supports, if any. next_actions: concrete follow-ups the person or Lex should take, if any.
 - Dated plans, deadlines and appointments go in tasks_deadlines with the date in the content.
 - Never store passwords, credentials, account numbers or authentication codes.
-- Small talk with no lasting value produces no operations.`;
+- Small talk with no lasting value produces no operations.
+
+Check-ins (only for conversations; return an empty list for imported documents):
+- schedule a follow-up when the person mentions a concrete upcoming event or commitment worth asking about afterwards: an interview, a deadline, a workout or health goal for the day, an important call, an application to submit. Pick a send time shortly after it should be done, during waking hours.
+- Do not schedule a follow-up that duplicates one already scheduled, and schedule at most two per conversation.
+- cancel a scheduled check-in when the person has already reported the outcome or the event was cancelled.`;
 
 /**
  * Reads new material (a conversation turn or an imported profile), compares it with what is
@@ -53,7 +66,18 @@ export async function extractMemories(
   source: "profile_import" | "conversation",
   sourceMessageId?: number,
 ): Promise<ExtractionResult["operations"]> {
-  const existing = await listMemories(userId);
+  const [existing, settings, scheduled] = await Promise.all([
+    listMemories(userId),
+    getSettings(userId),
+    upcomingCheckIns(userId),
+  ]);
+  const tz = settings.timezone;
+  const scheduledList = scheduled.length
+    ? scheduled
+        .filter((c) => c.kind === "follow_up")
+        .map((c) => `- [${shortId(c.id)}] ${formatLocal(new Date(c.send_at), tz)}: ${c.topic}`)
+        .join("\n") || "(none)"
+    : "(none)";
   const stream = client.messages.stream({
     model: "claude-opus-5-5",
     max_tokens: 64000,
@@ -62,7 +86,7 @@ export async function extractMemories(
     messages: [
       {
         role: "user",
-        content: `<today>${new Date().toISOString().slice(0, 10)}</today>\n\n<stored_memories>\n${renderMemories(existing)}\n</stored_memories>\n\n<new_material source="${source}">\n${material}\n</new_material>`,
+        content: `<now_local timezone="${tz}">${formatLocal(new Date(), tz)}</now_local>\n\n<scheduled_check_ins>\n${scheduledList}\n</scheduled_check_ins>\n\n<stored_memories>\n${renderMemories(existing)}\n</stored_memories>\n\n<new_material source="${source}">\n${material}\n</new_material>`,
       },
     ],
   });
@@ -71,7 +95,7 @@ export async function extractMemories(
     throw new Error(`Memory extraction stopped early: ${final.stop_reason}`);
   }
   const text = final.content.map((b) => (b.type === "text" ? b.text : "")).join("");
-  const { operations } = Extraction.parse(JSON.parse(text));
+  const { operations, check_ins } = Extraction.parse(JSON.parse(text));
 
   const byShort = new Map(existing.map((m) => [shortId(m.id), m.id]));
   for (const op of operations) {
@@ -92,6 +116,21 @@ export async function extractMemories(
       await retireMemory(userId, targetId, newId);
     } else if (op.action === "retire" && targetId) {
       await retireMemory(userId, targetId);
+    }
+  }
+
+  if (source === "conversation") {
+    const scheduledByShort = new Map(scheduled.map((c) => [shortId(c.id), c.id]));
+    for (const op of check_ins) {
+      if (op.action === "schedule") {
+        const sendAt = parseLocal(op.send_at_local, tz);
+        if (sendAt && sendAt.getTime() > Date.now()) {
+          await scheduleCheckIn(userId, "follow_up", sendAt, op.topic, sourceMessageId);
+        }
+      } else if (op.check_in_id) {
+        const id = scheduledByShort.get(op.check_in_id.slice(0, 8));
+        if (id) await setCheckInStatus(userId, id, "cancelled");
+      }
     }
   }
   return operations;

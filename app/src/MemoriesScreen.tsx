@@ -12,7 +12,17 @@ import {
   TextInput,
   View,
 } from "react-native";
-import { Memory, deleteMemory, exportData, getUserId, listMemories, updateMemory } from "./api";
+import {
+  CheckIn,
+  Memory,
+  cancelCheckIn,
+  deleteMemory,
+  exportData,
+  getUserId,
+  listCheckIns,
+  listMemories,
+  updateMemory,
+} from "./api";
 import { colors } from "./theme";
 
 const LABELS: Record<string, string> = {
@@ -46,12 +56,15 @@ export default function MemoriesScreen() {
   const [editing, setEditing] = useState<string | null>(null);
   const [draft, setDraft] = useState("");
   const [userId, setUserId] = useState<string | null>(null);
+  const [checkIns, setCheckIns] = useState<CheckIn[]>([]);
 
   const load = useCallback(async () => {
     setLoading(true);
     setError(null);
     try {
-      setMemories(await listMemories(showHistory));
+      const [ms, cs] = await Promise.all([listMemories(showHistory), listCheckIns()]);
+      setMemories(ms);
+      setCheckIns(cs);
     } catch (e) {
       setError((e as Error).message);
     } finally {
@@ -105,6 +118,15 @@ export default function MemoriesScreen() {
     ]);
   }
 
+  async function onCancelCheckIn(c: CheckIn) {
+    try {
+      await cancelCheckIn(c.id);
+      setCheckIns((cs) => cs.filter((x) => x.id !== c.id));
+    } catch (e) {
+      Alert.alert("Couldn't cancel", (e as Error).message);
+    }
+  }
+
   async function onExport() {
     try {
       await Share.share({ message: await exportData(), title: "Lex data export" });
@@ -133,6 +155,26 @@ export default function MemoriesScreen() {
           keyExtractor={(m) => m.id}
           refreshControl={<RefreshControl refreshing={loading} onRefresh={load} />}
           contentContainerStyle={styles.list}
+          ListHeaderComponent={
+            checkIns.length ? (
+              <View>
+                <Text style={styles.section}>Upcoming check-ins</Text>
+                {checkIns.map((c) => (
+                  <View key={c.id} style={styles.card}>
+                    <Text style={styles.content}>{c.topic}</Text>
+                    <View style={styles.actions}>
+                      <Text style={[styles.meta, { flex: 1 }]}>
+                        {new Date(c.send_at).toLocaleString([], { weekday: "short", month: "short", day: "numeric", hour: "numeric", minute: "2-digit" })}
+                      </Text>
+                      <Pressable onPress={() => onCancelCheckIn(c)}>
+                        <Text style={styles.danger}>Cancel</Text>
+                      </Pressable>
+                    </View>
+                  </View>
+                ))}
+              </View>
+            ) : undefined
+          }
           ListEmptyComponent={
             <Text style={styles.empty}>
               Nothing yet. Lex learns as you chat, or you can import a profile from the server.

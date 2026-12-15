@@ -15,6 +15,7 @@ import { SafeAreaProvider, SafeAreaView } from "react-native-safe-area-context";
 import { colors } from "./src/theme";
 import { ChatMessage, loadHistory, sendMessage } from "./src/api";
 import MemoriesScreen from "./src/MemoriesScreen";
+import { onCheckIn, registerForPush } from "./src/notifications";
 
 const GREETING: ChatMessage = {
   role: "assistant",
@@ -99,6 +100,19 @@ function Chat() {
 
 function Shell() {
   const [tab, setTab] = useState<"chat" | "memories">("chat");
+  // Bumping this remounts the chat so a new check-in appears in the history.
+  const [chatKey, setChatKey] = useState(0);
+  const [pushNote, setPushNote] = useState<string | null>(null);
+
+  useEffect(() => {
+    registerForPush()
+      .then(setPushNote)
+      .catch((e: Error) => setPushNote(`Push setup failed: ${e.message}`));
+    return onCheckIn(() => {
+      setTab("chat");
+      setChatKey((k) => k + 1);
+    });
+  }, []);
   return (
     <SafeAreaView style={styles.screen} edges={["top", "bottom"]}>
       <View style={styles.header}>
@@ -111,7 +125,8 @@ function Shell() {
           ))}
         </View>
       </View>
-      {tab === "chat" ? <Chat /> : <MemoriesScreen />}
+      {pushNote && tab === "chat" && <Text style={styles.note}>{pushNote}</Text>}
+      {tab === "chat" ? <Chat key={chatKey} /> : <MemoriesScreen />}
       <StatusBar style="dark" />
     </SafeAreaView>
   );
@@ -127,6 +142,7 @@ export default function App() {
 
 const styles = StyleSheet.create({
   screen: { flex: 1, backgroundColor: colors.background },
+  note: { fontSize: 12, color: colors.muted, textAlign: "center", paddingHorizontal: 16, paddingBottom: 4 },
   header: { paddingTop: 8, paddingBottom: 8, alignItems: "center", gap: 8 },
   title: { fontSize: 20, fontWeight: "700", color: colors.ink },
   tabs: { flexDirection: "row", backgroundColor: colors.border, borderRadius: 10, padding: 2 },
